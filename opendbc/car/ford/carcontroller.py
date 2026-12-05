@@ -43,6 +43,7 @@ class CarController(CarControllerBase):
     self.packer = CANPacker(dbc_names[Bus.pt])
     self.CAN = fordcan.CanBus(CP)
     self.bp = BluePilotLateral(CP, CP_SP, self.packer, self.CAN)  # BluePilot
+    self.lightning_brake_latched = False
     self.bp_long = LongitudinalExt()  # BluePilot (bp-full)
     self.bp_icbm = IcbmExt()  # BluePilot (bp-full)
     self.bp_hud = HudExt(CP)  # BluePilot (bp-full)
@@ -163,6 +164,20 @@ class CarController(CarControllerBase):
       # TODO: look into using the actuators packet to send the desired speed
       # BluePilot (bp-full): BP longitudinal and its own brake/pre-charge requests replace brake_request above
       accel, gas, brake_actuate, precharge_actuate = self.bp_long.update(CC, CC_SP, CS, accel, gas, accel_due_to_pitch)
+      if self.CP.carFingerprint == CAR.FORD_F_150_LIGHTNING_MK1:
+        speed_mph = CS.out.vEgo * 2.23694
+        mild_regen = (CC.longActive and actuators.longControlState == LongCtrlState.pid and
+                      not CS.out.gasPressed and not CS.out.brakePressed and 10 < speed_mph < 45 and
+                      -0.40 < actuators.accel < 0 and accel > -0.40)
+        if not brake_actuate:
+          self.lightning_brake_latched = False
+        elif not mild_regen:
+          self.lightning_brake_latched = True
+        elif not self.lightning_brake_latched:
+          gas = actuators.accel
+          brake_actuate = False
+          precharge_actuate = False
+
       can_sends.append(fordcan_ext.create_acc_msg(self.packer, self.CAN, CC.longActive, gas, accel, stopping,
                                                   brake_actuate, precharge_actuate, v_ego_kph=V_CRUISE_MAX))
 
