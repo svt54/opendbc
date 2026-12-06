@@ -14,6 +14,7 @@ from opendbc.sunnypilot.car.ford.bluepilot.hud_ext import HudExt  # BluePilot (b
 LongCtrlState = structs.CarControl.Actuators.LongControlState
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
 
+LIGHTNING_REGEN_CUTOFF = -0.48  # m/s², with margin above the Panda minimum
 LIGHTNING_REGEN_SHORTFALL = 0.35  # m/s²
 LIGHTNING_REGEN_SHORTFALL_TIME = 0.6  # seconds
 
@@ -173,7 +174,7 @@ class CarController(CarControllerBase):
         speed_mph = CS.out.vEgo * 2.23694
         mild_regen = (CC.longActive and actuators.longControlState == LongCtrlState.pid and
                       not CS.out.gasPressed and not CS.out.brakePressed and 10 < speed_mph < 45 and
-                      -0.40 < actuators.accel < 0 and accel > -0.40)
+                      LIGHTNING_REGEN_CUTOFF < actuators.accel < 0 and accel > LIGHTNING_REGEN_CUTOFF)
         if not CC.longActive or CS.out.gasPressed or CS.out.brakePressed:
           self.lightning_regen_fallback = False
           self.lightning_regen_shortfall_time = 0.0
