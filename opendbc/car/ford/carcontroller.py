@@ -14,6 +14,9 @@ from opendbc.sunnypilot.car.ford.bluepilot.hud_ext import HudExt  # BluePilot (b
 LongCtrlState = structs.CarControl.Actuators.LongControlState
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
 
+LIGHTNING_REGEN_SHORTFALL = 0.35  # m/s²
+LIGHTNING_REGEN_SHORTFALL_TIME = 0.6  # seconds
+
 def anti_overshoot(apply_curvature, apply_curvature_last, v_ego):
   diff = 0.1
   tau = 5  # 5s smooths over the overshoot
@@ -44,6 +47,8 @@ class CarController(CarControllerBase):
     self.CAN = fordcan.CanBus(CP)
     self.bp = BluePilotLateral(CP, CP_SP, self.packer, self.CAN)  # BluePilot
     self.lightning_brake_latched = False
+    self.lightning_regen_shortfall_time = 0.0
+    self.lightning_regen_fallback = False
     self.bp_long = LongitudinalExt()  # BluePilot (bp-full)
     self.bp_icbm = IcbmExt()  # BluePilot (bp-full)
     self.bp_hud = HudExt(CP)  # BluePilot (bp-full)
@@ -169,9 +174,24 @@ class CarController(CarControllerBase):
         mild_regen = (CC.longActive and actuators.longControlState == LongCtrlState.pid and
                       not CS.out.gasPressed and not CS.out.brakePressed and 10 < speed_mph < 45 and
                       -0.40 < actuators.accel < 0 and accel > -0.40)
+        if not CC.longActive or CS.out.gasPressed or CS.out.brakePressed:
+          self.lightning_regen_fallback = False
+          self.lightning_regen_shortfall_time = 0.0
+
+        # During the handoff, compare the requested and measured acceleration.
+        # Require a sustained shortfall and keep stock brake selection until disengagement.
+        monitoring_regen = (mild_regen and brake_actuate and not self.lightning_brake_latched and
+                            not self.lightning_regen_fallback)
+        if monitoring_regen and CS.out.aEgo - actuators.accel > LIGHTNING_REGEN_SHORTFALL:
+          self.lightning_regen_shortfall_time += CarControllerParams.ACC_CONTROL_STEP * DT_CTRL
+          if self.lightning_regen_shortfall_time >= LIGHTNING_REGEN_SHORTFALL_TIME:
+            self.lightning_regen_fallback = True
+        else:
+          self.lightning_regen_shortfall_time = 0.0
+
         if not brake_actuate:
           self.lightning_brake_latched = False
-        elif not mild_regen:
+        elif not mild_regen or self.lightning_regen_fallback:
           self.lightning_brake_latched = True
         elif not self.lightning_brake_latched:
           gas = actuators.accel
