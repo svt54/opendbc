@@ -178,14 +178,18 @@ class CarController(CarControllerBase):
           self.lightning_regen_fallback = False
           self.lightning_regen_shortfall_time = 0.0
 
-        # During the handoff, compare the requested and measured acceleration.
-        # Require a sustained shortfall and keep stock brake selection until disengagement.
-        monitoring_regen = (mild_regen and brake_actuate and not self.lightning_brake_latched and
-                            not self.lightning_regen_fallback)
-        if monitoring_regen and CS.out.aEgo - actuators.accel > LIGHTNING_REGEN_SHORTFALL:
-          self.lightning_regen_shortfall_time += CarControllerParams.ACC_CONTROL_STEP * DT_CTRL
-          if self.lightning_regen_shortfall_time >= LIGHTNING_REGEN_SHORTFALL_TIME:
-            self.lightning_regen_fallback = True
+        # Start monitoring when propulsion replaces a brake request. Once armed,
+        # brief brake-flag releases must not discard evidence of a regen shortfall.
+        monitoring_regen = (mild_regen and not self.lightning_brake_latched and not self.lightning_regen_fallback and
+                            (brake_actuate or self.lightning_regen_shortfall_time > 0.0))
+        if monitoring_regen:
+          dt = CarControllerParams.ACC_CONTROL_STEP * DT_CTRL
+          if CS.out.aEgo - actuators.accel > LIGHTNING_REGEN_SHORTFALL:
+            self.lightning_regen_shortfall_time += dt
+            if self.lightning_regen_shortfall_time >= LIGHTNING_REGEN_SHORTFALL_TIME:
+              self.lightning_regen_fallback = True
+          else:
+            self.lightning_regen_shortfall_time = max(0.0, self.lightning_regen_shortfall_time - dt)
         else:
           self.lightning_regen_shortfall_time = 0.0
 
