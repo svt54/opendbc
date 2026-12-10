@@ -33,6 +33,7 @@ class CarControllerParams:
   ACCEL_MAX = 2.0               # m/s^2 max acceleration
   ACCEL_MIN = -3.5              # m/s^2 max deceleration
   MIN_GAS = -0.5
+  LIGHTNING_REGEN_MIN_GAS = -0.8
   INACTIVE_GAS = -5.0
 
   def __init__(self, CP):
@@ -42,6 +43,7 @@ class CarControllerParams:
 class FordSafetyFlags(IntFlag):
   LONG_CONTROL = 1
   CANFD = 2
+  LIGHTNING_REGEN = 4
 
 
 class FordFlags(IntFlag):

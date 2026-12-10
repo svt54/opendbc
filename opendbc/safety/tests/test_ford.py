@@ -520,5 +520,46 @@ class TestFordCANFDLongitudinalSafety(TestFordLongitudinalSafetyBase):
 
   FWD_BLACKLISTED_ADDRS = {2: [MSG_ACCDATA, MSG_ACCDATA_3, MSG_Lane_Assist_Data1, MSG_LateralMotionControl2,
                                MSG_IPMA_Data]}
+class TestFordLightningRegenSafety(TestFordCANFDLongitudinalSafety):
+  SAFETY_PARAM = TestFordCANFDLongitudinalSafety.SAFETY_PARAM | FordSafetyFlags.LIGHTNING_REGEN
+
+  def _regen_command(self, gas=-0.8, predicted=-5.0, brake=False, precharge=False):
+    return self.packer.make_can_msg_safety("ACCDATA", 0, {
+      "AccPrpl_A_Rq": gas,
+      "AccPrpl_A_Pred": predicted,
+      "AccBrkTot_A_Rq": 0.0,
+      "AccBrkDecel_B_Rq": brake,
+      "AccBrkPrchg_B_Rq": precharge,
+    })
+
+  def test_lightning_command_bounds(self):
+    self.safety.set_controls_allowed(True)
+    for gas in (-0.81, -0.80, -0.51, -0.50, 2.0, 2.01):
+      with self.subTest(gas=gas):
+        self.assertEqual(self._tx(self._regen_command(gas)), -0.8 <= gas <= 2.0)
+    self.assertFalse(self._tx(self._regen_command(predicted=-0.51)))
+    self.assertFalse(self._tx(self._regen_command(brake=True)))
+    self.assertFalse(self._tx(self._regen_command(precharge=True)))
+
+  def test_lightning_limit_requires_canfd_op_long_mode(self):
+    for mode in (0, FordSafetyFlags.CANFD, FordSafetyFlags.LONG_CONTROL,
+                 FordSafetyFlags.LONG_CONTROL | FordSafetyFlags.CANFD):
+      for flag in (0, FordSafetyFlags.LIGHTNING_REGEN):
+        with self.subTest(mode=mode, flag=flag):
+          self.assertEqual(self.safety.set_safety_hooks(self.SAFETY_MODEL, mode | flag), 0)
+          self.safety.set_controls_allowed(True)
+          expected = mode == TestFordCANFDLongitudinalSafety.SAFETY_PARAM and bool(flag)
+          self.assertEqual(self._tx(self._regen_command()), expected)
+
+  def test_lightning_regen_rejected_on_driver_brake(self):
+    self.safety.set_controls_allowed(False)
+    self.assertFalse(self._tx(self._regen_command()))
+    self.safety.set_controls_allowed(True)
+    self.assertTrue(self._tx(self._regen_command()))
+    self._rx(self._user_brake_msg(True))
+    self.assertFalse(self.safety.get_controls_allowed())
+    self.assertFalse(self._tx(self._regen_command()))
+
+
 if __name__ == "__main__":
   unittest.main()

@@ -166,6 +166,8 @@ static void ford_rx_hook(const CANPacket_t *msg) {
   }
 }
 
+static bool ford_lightning_regen = false;
+
 static bool ford_tx_hook(const CANPacket_t *msg) {
   const LongitudinalLimits FORD_LONG_LIMITS = {
     // acceleration cmd limits (used for brakes)
@@ -199,7 +201,12 @@ static bool ford_tx_hook(const CANPacket_t *msg) {
 
     bool violation = false;
     violation |= longitudinal_accel_checks(accel, FORD_LONG_LIMITS);
-    violation |= longitudinal_gas_checks(gas, FORD_LONG_LIMITS);
+    const LongitudinalLimits propulsion_limits = {
+      .max_gas = FORD_LONG_LIMITS.max_gas,
+      .min_gas = (ford_lightning_regen && !brake_actuation) ? 420 : FORD_LONG_LIMITS.min_gas,  // -0.80 m/s^2 for actual propulsion only
+      .inactive_gas = FORD_LONG_LIMITS.inactive_gas,
+    };
+    violation |= longitudinal_gas_checks(gas, propulsion_limits);
     violation |= longitudinal_gas_checks(gas_pred, FORD_LONG_LIMITS);
 
     // Safety check for stock AEB
@@ -362,12 +369,15 @@ static safety_config ford_init(uint16_t param) {
   const bool ford_canfd = GET_FLAG(param, FORD_PARAM_CANFD);
 
   safety_config ret;
+  ford_lightning_regen = false;
   if (ford_canfd) {
     ret = BUILD_SAFETY_CFG(ford_rx_checks, FORD_CANFD_STOCK_TX_MSGS);
 #ifdef ALLOW_DEBUG
     const uint16_t FORD_PARAM_LONGITUDINAL = 1;
     if (GET_FLAG(param, FORD_PARAM_LONGITUDINAL)) {
       ret = BUILD_SAFETY_CFG(ford_rx_checks, FORD_CANFD_LONG_TX_MSGS);
+      const uint16_t FORD_PARAM_LIGHTNING_REGEN = 4U;
+      ford_lightning_regen = GET_FLAG(param, FORD_PARAM_LIGHTNING_REGEN);
     }
 #endif
   } else {

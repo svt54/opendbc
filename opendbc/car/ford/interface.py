@@ -6,7 +6,7 @@ from opendbc.car.ford.carcontroller import CarController
 from opendbc.car.ford.carstate import CarState
 from opendbc.car.ford.fordcan import CanBus
 from opendbc.car.ford.radar_interface import RadarInterface
-from opendbc.car.ford.values import CarControllerParams, DBC, Ecu, FordFlags, RADAR, FordSafetyFlags
+from opendbc.car.ford.values import CAR, CarControllerParams, DBC, Ecu, FordFlags, RADAR, FordSafetyFlags
 from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.sunnypilot.car.ford.bluepilot.interfaces_ext import apply_ford_ext_params, apply_ford_ext_params_sp
 
@@ -102,6 +102,8 @@ class CarInterface(CarInterfaceBase):
 
     # BluePilot: the alpha toggle decides openpilot longitudinal vs stock ACC on every Ford
     apply_ford_ext_params(ret, alpha_long, fingerprint)
+    if candidate == CAR.FORD_F_150_LIGHTNING_MK1 and ret.flags & FordFlags.CANFD and ret.openpilotLongitudinalControl and not ret.dashcamOnly:
+      ret.safetyConfigs[-1].safetyParam |= FordSafetyFlags.LIGHTNING_REGEN.value
     return ret
 
   @staticmethod

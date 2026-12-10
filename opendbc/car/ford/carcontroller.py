@@ -3,11 +3,12 @@ import numpy as np
 from opendbc.can import CANPacker
 from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, apply_hysteresis, structs
 from opendbc.car.ford import fordcan
-from opendbc.car.ford.values import CarControllerParams, FordFlags, CAR
+from opendbc.car.ford.values import CarControllerParams, FordFlags, FordSafetyFlags, CAR
 from opendbc.car.interfaces import CarControllerBase, V_CRUISE_MAX
 from opendbc.bluepilot_lateral.hosts.sunnypilot.lateral import BluePilotLateral  # BluePilot
 from opendbc.sunnypilot.car.ford.bluepilot import fordcan_ext  # BluePilot (bp-full)
-from opendbc.sunnypilot.car.ford.bluepilot.longitudinal_ext import LongitudinalExt  # BluePilot (bp-full)
+from opendbc.sunnypilot.car.ford.bluepilot.longitudinal_ext import BPX_LONG_PARAMS, LongitudinalExt  # BluePilot (bp-full)
+from opendbc.sunnypilot.car.ford.bluepilot.published import published_bool
 from opendbc.sunnypilot.car.ford.bluepilot.icbm import IcbmExt  # BluePilot (bp-full)
 from opendbc.sunnypilot.car.ford.bluepilot.hud_ext import HudExt  # BluePilot (bp-full)
 
@@ -35,6 +36,31 @@ def apply_creep_compensation(accel: float, v_ego: float) -> float:
   creep_accel = np.interp(accel, [0., 0.2], [creep_accel, 0.])
   accel -= creep_accel
   return float(accel)
+
+
+def lightning_lead_regen_request(CC, CC_SP, CS, accel, accel_due_to_pitch, floor):
+  """Use the propulsion channel for mild moving-lead corrections within the configured limit."""
+  lead = CC_SP.leadOne
+  speed = CS.out.vEgo
+  raw_request = CC.actuators.accel
+  if not (CC.longActive and CC.actuators.longControlState == LongCtrlState.pid and
+          not CC.cruiseControl.cancel and CC.hudControl.visualAlert != VisualAlert.fcw and
+          not CS.out.gasPressed and not CS.out.brakePressed):
+    return None
+
+  if published_bool(CC_SP, "disable_BP_long_UI", BPX_LONG_PARAMS):
+    return None
+
+  if not (lead.status and math.isfinite(lead.vRel) and speed > 45 / 2.23694 and lead.vLead > 40 / 2.23694 and
+          lead.dRel > max(speed, -8.0 * lead.vRel)):
+    return None
+
+  # Pitch can require more braking than propulsion can represent. Positive compensation
+  # does not change the sign or value of the propulsion request we actually send.
+  pitch_adjusted = accel + accel_due_to_pitch
+  if floor <= raw_request < 0.0 and floor <= accel < 0.0 and math.isfinite(pitch_adjusted) and pitch_adjusted >= floor:
+    return accel
+  return None
 
 
 class CarController(CarControllerBase):
@@ -163,6 +189,14 @@ class CarController(CarControllerBase):
       # TODO: look into using the actuators packet to send the desired speed
       # BluePilot (bp-full): BP longitudinal and its own brake/pre-charge requests replace brake_request above
       accel, gas, brake_actuate, precharge_actuate = self.bp_long.update(CC, CC_SP, CS, accel, gas, accel_due_to_pitch)
+      if self.CP.carFingerprint == CAR.FORD_F_150_LIGHTNING_MK1:
+        regen_enabled = bool(self.CP.safetyConfigs[-1].safetyParam & FordSafetyFlags.LIGHTNING_REGEN)
+        regen_floor = CarControllerParams.LIGHTNING_REGEN_MIN_GAS if regen_enabled else CarControllerParams.MIN_GAS
+        regen_request = lightning_lead_regen_request(CC, CC_SP, CS, accel, accel_due_to_pitch, regen_floor)
+        if regen_request is not None:
+          gas = regen_request if gas == CarControllerParams.INACTIVE_GAS else min(gas, regen_request)
+          brake_actuate = precharge_actuate = False
+
       can_sends.append(fordcan_ext.create_acc_msg(self.packer, self.CAN, CC.longActive, gas, accel, stopping,
                                                   brake_actuate, precharge_actuate, v_ego_kph=V_CRUISE_MAX))
 

@@ -20,6 +20,7 @@ class TestFordLongMode(unittest.TestCase):
           self.assertTrue(CP.alphaLongitudinalAvailable)
           self.assertEqual(CP.openpilotLongitudinalControl, alpha_long)
           self.assertEqual(bool(param & FordSafetyFlags.LONG_CONTROL), alpha_long)
+          self.assertEqual(bool(param & FordSafetyFlags.LIGHTNING_REGEN), alpha_long and car == CAR.FORD_F_150_LIGHTNING_MK1)
           # the stock-ACC bit only ever restricts a CAN Ford with the toggle off
           self.assertEqual(bool(param & FORD_SAFETY_BP_STOCK_LONG), not canfd and not alpha_long)
 
