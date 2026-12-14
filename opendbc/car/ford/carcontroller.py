@@ -38,8 +38,8 @@ def apply_creep_compensation(accel: float, v_ego: float) -> float:
   return float(accel)
 
 
-def lightning_lead_regen_request(CC, CC_SP, CS, accel, accel_due_to_pitch):
-  """Use the propulsion channel for mild moving-lead corrections within the stock limit."""
+def lightning_regen_request(CC, CC_SP, CS, accel, accel_due_to_pitch):
+  """Use the propulsion channel for mild Lightning deceleration within the stock limit."""
   lead = CC_SP.leadOne
   speed = CS.out.vEgo
   raw_request = CC.actuators.accel
@@ -51,9 +51,15 @@ def lightning_lead_regen_request(CC, CC_SP, CS, accel, accel_due_to_pitch):
   if published_bool(CC_SP, "disable_BP_long_UI", BPX_LONG_PARAMS):
     return None
 
-  if not (lead.status and math.isfinite(lead.vRel) and speed > 45 / 2.23694 and lead.vLead > 40 / 2.23694 and
-          lead.dRel > max(speed, -8.0 * lead.vRel)):
+  lead_regen = (lead.status and math.isfinite(lead.vRel) and speed > 45 / 2.23694 and lead.vLead > 40 / 2.23694 and
+                lead.dRel > max(speed, -8.0 * lead.vRel))
+  cruise_regen = (speed > 15 / 2.23694 and not lead.status and not CC_SP.leadTwo.status and
+                  not CC.driverMonitoringEscalation and
+                  published_bool(CC_SP, "lightningCruiseRegenAllowed", {"lightningCruiseRegenAllowed": False}))
+  if not (lead_regen or cruise_regen):
     return None
+  if cruise_regen and accel_due_to_pitch < 0 and published_bool(CC_SP, "disable_downhill_comp_UI", BPX_LONG_PARAMS):
+    accel_due_to_pitch = 0.0
 
   floor = CarControllerParams.MIN_GAS
   # Pitch can require more braking than propulsion can represent. Positive compensation
@@ -191,7 +197,7 @@ class CarController(CarControllerBase):
       # BluePilot (bp-full): BP longitudinal and its own brake/pre-charge requests replace brake_request above
       accel, gas, brake_actuate, precharge_actuate = self.bp_long.update(CC, CC_SP, CS, accel, gas, accel_due_to_pitch)
       if self.CP.carFingerprint == CAR.FORD_F_150_LIGHTNING_MK1:
-        regen_request = lightning_lead_regen_request(CC, CC_SP, CS, accel, accel_due_to_pitch)
+        regen_request = lightning_regen_request(CC, CC_SP, CS, accel, accel_due_to_pitch)
         if regen_request is not None:
           gas = regen_request if gas == CarControllerParams.INACTIVE_GAS else min(gas, regen_request)
           brake_actuate = precharge_actuate = False
