@@ -33,6 +33,7 @@ OFF = 0
 READY = 4
 PENDING = {LEFT: 5, RIGHT: 6}
 CHANGING = {LEFT: 7, RIGHT: 8}
+NUDGE_ICON_MIN = 0.05           # m: show the in-lane shift icon above this offset
 CLEAR_FRAMES = 5                # 100 Hz frames of 0 after a change, as stock
 
 
@@ -79,6 +80,10 @@ class LaneChangeUi:
       # invalid inputs read as no lane change: hold what the cluster shows until they are valid again
       state = self.display(li.laneChangeState, li.laneChangeDirection, CS.out.vEgo) if li.valid else self.last_state
       values = {**stock, "LaneChgStat_D_Dsply": state, "LaneChgStat2_D_Dsply": state}
+      # in-lane nudge (lane_nudge.py): show the car shifted toward the clear side while it steers the offset (left-positive)
+      nudge = li.inLaneNudge if li.valid else 0.0
+      if abs(nudge) > NUDGE_ICON_MIN:
+        values["InLaneShiftLeft_B_Dsply"], values["InLaneShiftRight_B_Dsply"] = (1, 0) if nudge > 0 else (0, 1)
     else:
       self.last_state = OFF
       self.clear_frames = 0

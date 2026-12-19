@@ -43,7 +43,7 @@ class CarController(CarControllerBase):
     self.packer = CANPacker(dbc_names[Bus.pt])
     self.CAN = fordcan.CanBus(CP)
     self.bp = BluePilotLateral(CP, CP_SP, self.packer, self.CAN)  # BluePilot
-    self.bp_long = LongitudinalExt()  # BluePilot (bp-full)
+    self.bp_long = LongitudinalExt(CP, CP_SP)  # BluePilot (bp-gpu: needs the fingerprint and the regen safety bit)
     self.bp_icbm = IcbmExt()  # BluePilot (bp-full)
     self.bp_hud = HudExt(CP)  # BluePilot (bp-full)
 
@@ -52,6 +52,7 @@ class CarController(CarControllerBase):
     self.accel = 0.0
     self.gas = 0.0
     self.brake_request = False
+    self.bp_brake_actuate = False  # BluePilot (bp-gpu): for carStateBP.longitudinal
     self.main_on_last = False
     self.lkas_enabled_last = False
     self.steer_alert_last = False
@@ -145,8 +146,10 @@ class CarController(CarControllerBase):
       gas = float(np.clip(gas, CarControllerParams.ACCEL_MIN, CarControllerParams.ACCEL_MAX))
 
       # Both gas and accel are in m/s^2, accel is used solely for braking
-      if not CC.longActive or gas < CarControllerParams.MIN_GAS:
-        gas = CarControllerParams.INACTIVE_GAS
+      # BluePilot (bp-gpu): gas stays the raw request; LongitudinalExt encodes INACTIVE_GAS once, at the end
+      # (upstream: `if not CC.longActive or gas < MIN_GAS: gas = INACTIVE_GAS` here). Regen coasting needs the
+      # negative request below MIN_GAS.
+      # End BluePilot
 
       # PCM applies pitch compensation to gas/accel, but we need to compensate for the brake/pre-charge bits
       accel_due_to_pitch = 0.0
@@ -162,12 +165,16 @@ class CarController(CarControllerBase):
       stopping = CC.actuators.longControlState == LongCtrlState.stopping
       # TODO: look into using the actuators packet to send the desired speed
       # BluePilot (bp-full): BP longitudinal and its own brake/pre-charge requests replace brake_request above
-      accel, gas, brake_actuate, precharge_actuate = self.bp_long.update(CC, CC_SP, CS, accel, gas, accel_due_to_pitch)
-      can_sends.append(fordcan_ext.create_acc_msg(self.packer, self.CAN, CC.longActive, gas, accel, stopping,
-                                                  brake_actuate, precharge_actuate, v_ego_kph=V_CRUISE_MAX))
+      # BluePilot (bp-gpu): bp-gpu's LongitudinalExt (regen blend, launch boost, hand-back ramp)
+      lng = self.bp_long.update(CC, CC_SP, CS, accel, gas, accel_due_to_pitch, stopping, V_CRUISE_MAX)
+      can_sends.append(fordcan_ext.create_acc_msg(self.packer, self.CAN, CC.longActive, lng.gas, lng.accel, lng.stopping,
+                                                  lng.brake_actuate, lng.precharge_actuate, v_ego_kph=lng.target_speed,
+                                                  accel_pred=lng.accel_pred_send))
 
-      self.accel = accel
-      self.gas = gas
+      self.accel = lng.accel
+      self.gas = lng.gas
+      self.bp_brake_actuate = bool(lng.brake_actuate)  # the onroad braking indicator (carStateBP.longitudinal)
+      # End BluePilot
 
     ### ui ###
     # BluePilot (bp-full): BP7's cluster display replaces upstream's UI block (sunnypilot/car/ford/bluepilot/hud_ext.py)

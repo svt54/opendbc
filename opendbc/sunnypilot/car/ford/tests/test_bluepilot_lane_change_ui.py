@@ -39,10 +39,10 @@ def _param(key, value):
   return NS(key=key, value=value.encode())
 
 
-def step(ui, packer, stock, frame=0, hands_free=True, lat=True, state=LC_OFF, direction=NONE, v_ego=HIGHWAY, params=None, valid=True):
+def step(ui, packer, stock, frame=0, hands_free=True, lat=True, state=LC_OFF, direction=NONE, v_ego=HIGHWAY, params=None, valid=True, nudge=0.0):
   if params is None:
     params = [_param("BPLaneChangeCluster", "1")]
-  CC_SP = NS(params=params, lateralInputs=NS(valid=valid, laneChangeState=state, laneChangeDirection=direction))
+  CC_SP = NS(params=params, lateralInputs=NS(valid=valid, laneChangeState=state, laneChangeDirection=direction, inLaneNudge=nudge))
   CS = NS(out=NS(vEgo=v_ego), bp=NS(lane_change_disp_stock=stock))
   return ui.update(hands_free, NS(latActive=lat), CC_SP, CS, packer, CAN, frame)
 
@@ -62,6 +62,21 @@ class TestLayout(unittest.TestCase):
       dat = step(LaneChangeUi(), packer, stock, state=state, direction=direction)[0][1]
       self.assertEqual((dat[3], dat[7]), (b3, b7))
       self.assertEqual(dat[:3] + dat[4:7], bytes.fromhex('0000a6004000'))
+
+
+class TestInLaneNudgeIcon(unittest.TestCase):
+  def test_shift_bits_follow_the_nudge_side(self):
+    packer = CANPacker(DBC)
+    stock = parse(MACHE_FRAMES)[0]
+    for nudge, bits in ((0.3, (1, 0)), (-0.3, (0, 1)), (0.04, (0, 0)), (0.0, (0, 0))):
+      dat = step(LaneChangeUi(), packer, stock, nudge=nudge)[0][1]
+      self.assertEqual(((dat[1] >> 0) & 1, (dat[1] >> 1) & 1), bits, nudge)
+
+  def test_no_icon_when_the_inputs_are_invalid_or_the_cluster_ui_is_off(self):
+    packer = CANPacker(DBC)
+    stock = parse(MACHE_FRAMES)[0]
+    self.assertEqual(step(LaneChangeUi(), packer, stock, nudge=0.3, valid=False)[0][1][1] & 3, 0)
+    self.assertEqual(step(LaneChangeUi(), packer, stock, nudge=0.3, params=[])[0][1][1] & 3, 0)
 
 
 class TestStateMapping(unittest.TestCase):

@@ -109,6 +109,14 @@ static const CurvatureSteeringLimits FORD_STEERING_LIMITS = {
 // cppcheck-suppress misra-c2012-20.1; needs the Ford constants defined above
 #include "opendbc/bluepilot_lateral/safety/ford.h"
 
+// BluePilot (bp-gpu): regen coasting (FordSafetyFlagsBP.REGEN_BLEND, bit 14 of the SP param (safety_setup.current_safety_param_sp);
+// BluePilot allocates SP bits from 14 downward, sunnypilot from 0 upward; bit 15 is the sign bit of the
+// Int16 CarParamsSP.safetyParam it comes from), set once in ford_init. When set, propulsion requests may
+// go down to -1.6 m/s^2 instead of -0.5: stock Ford ACC itself sends AccPrpl_A_Rq to ~-0.88 (regen) with
+// the brake flag off, and the car's own regen delivers 1.3-2.4 m/s^2 on manual lift-offs (routes 568-56e).
+static bool ford_bp_regen_blend = false;
+// End BluePilot
+
 static void ford_rx_hook(const CANPacket_t *msg) {
   // Update in motion state from standstill signal
   if (msg_matches(msg, FORD_DesiredTorqBrk, FORD_MAIN_BUS)) {
@@ -182,6 +190,18 @@ static bool ford_tx_hook(const CANPacket_t *msg) {
     .inactive_gas = 0,       // -5.0 m/s^2
   };
 
+  // BluePilot (bp-gpu): with regen coasting enabled at init, the gas floor is -1.6 (regen); all else equal
+  const LongitudinalLimits FORD_LONG_LIMITS_REGEN = {
+    .max_accel = 5641,
+    .min_accel = 4231,
+    .inactive_accel = 5128,
+    .max_gas = 700,
+    .min_gas = 340,          // -1.6 m/s^2
+    .inactive_gas = 0,
+  };
+  const LongitudinalLimits *ford_long_limits = ford_bp_regen_blend ? &FORD_LONG_LIMITS_REGEN : &FORD_LONG_LIMITS;
+  // End BluePilot
+
   bool tx = true;
 
   // Safety check for ACCDATA accel and brake requests
@@ -198,9 +218,9 @@ static bool ford_tx_hook(const CANPacket_t *msg) {
     // Signal: AccBrkPrchg_B_Rq & AccBrkDecel_B_Rq
     bool brake_actuation = GET_BIT(msg, 54U) || GET_BIT(msg, 55U);
 
-    const bool accel_violation = longitudinal_accel_checks((int)accel, FORD_LONG_LIMITS);
-    const bool gas_violation = longitudinal_gas_checks((int)gas, FORD_LONG_LIMITS);
-    const bool gas_pred_violation = longitudinal_gas_checks((int)gas_pred, FORD_LONG_LIMITS);
+    const bool accel_violation = longitudinal_accel_checks((int)accel, *ford_long_limits);
+    const bool gas_violation = longitudinal_gas_checks((int)gas, *ford_long_limits);
+    const bool gas_pred_violation = longitudinal_gas_checks((int)gas_pred, *ford_long_limits);
     const bool brake_violation = !get_longitudinal_allowed() && brake_actuation;
 
     // Safety check for stock AEB: do not prevent stock AEB actuation
@@ -401,6 +421,11 @@ static safety_config ford_init(uint16_t param) {
       ret = BUILD_SAFETY_CFG(ford_rx_checks, FORD_LONG_TX_MSGS);
     }
   }
+
+  // BluePilot (bp-gpu): regen coasting (bit 14): allow propulsion requests down to -1.6 m/s^2 (see ford_tx_hook)
+  const uint16_t FORD_PARAM_BP_REGEN_BLEND = 0x4000U;
+  ford_bp_regen_blend = GET_FLAG(safety_setup.current_safety_param_sp, FORD_PARAM_BP_REGEN_BLEND);
+  // End BluePilot
 
   // BluePilot: SP safety param (BP lateral, pinion source); the pinion RX check applies only when it is consumed
   if (ford_bp_init(safety_setup.current_safety_param_sp)) {

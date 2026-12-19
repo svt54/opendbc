@@ -2893,6 +2893,9 @@ BO_ 122 Battery_Traction_1_FD1: 8 GWM
  SG_ BattTrac_U_Actl : 17|10@0+ (0.5,0) [0|510.5] "Volts"  SOBDMC_HPCM_FD1,PCM_HEV
  SG_ BattTrac_I_Actl : 6|15@0+ (0.05,-750) [-750|888.25] "Amps"  SOBDMC_HPCM_FD1,PCM_HEV
 
+BO_ 123 HV_Battery_Current_BP: 8 GWM
+ SG_ BattTracI_Actl_BP : 5|16@0- (0.05,0) [-1638.4|1638.35] "Amps" Vector__XXX
+
 BO_ 90 Gear_Shift_by_Wire_FD1: 8 GWM
  SG_ TrnGsmNtmState_D_Actl : 55|2@0+ (1,0) [0|3] "SED"  ABS_ESC,PCM,PCM_HEV,TCM_DSL
  SG_ DrQltyDrv_D_StatGsm : 42|3@0+ (1,0) [0|7] "SED"  ABS_ESC,PCM,PCM_HEV,TCM_DSL,IPMA_ADAS
@@ -3719,6 +3722,8 @@ CM_ SG_ 130 SteMdule_I_Est "DCR 1745  to update Tx from GWM to EP100ms. SteMdule
 CM_ SG_ 126 StePinRelInit_An_Sns "SASM will transmit these signals on vehicles with SASM and without PSCM.  SCCM will not Tx this signal when SASM is present.";
 CM_ SG_ 126 StePinAn_No_Cs "Signal not transmitted on gas variants.";
 CM_ BO_ 133 "Seen on Ford Edge MK2";
+CM_ BO_ 123 "BluePilot: reverse-engineered on the Mustang Mach-E (2026-10), same signal on the F-150 Lightning. Not a Ford name.";
+CM_ SG_ 123 BattTracI_Actl_BP "BluePilot: HV pack current, + = discharge, - = charging. Matches BattTrac_I_EstVsc (0x185) at r=0.9997 driving; integrates to a constant 195-198 Ah per 100% BattTracSoc2_Pc_Actl over drives and DC charges (Mach-E SR, 96s3p); fleet Mach-E ER ~260 Ah, Lightning ~325/~405 Ah.";
 CM_ SG_ 133 StePinRelInit_An_Sns "SASM will transmit these signals on vehicles with SASM and without PSCM.  SCCM will not Tx this signal when SASM is present.";
 CM_ SG_ 133 StePinAn_No_Cs "Signal not transmitted on gas variants.";
 CM_ SG_ 1200 BrkTot_Tq_RqDrv "DCR 1836 to update Tx from GWM to EP100ms rejected due MPS6 TCM requires BrkTot_Tq_RqDrv at 20ms (bshu1).";

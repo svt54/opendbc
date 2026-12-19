@@ -13,6 +13,7 @@ from collections.abc import Callable
 from opendbc.car import structs
 from opendbc.bluepilot_lateral.hosts.sunnypilot.safety_param import init_ford_safety_param_sp  # BluePilot
 from opendbc.sunnypilot.car.ford.bluepilot.lane_change_ui import apply_lane_change_safety_param  # BluePilot
+from opendbc.sunnypilot.car.ford.bluepilot.values_bp import FordSafetyFlagsBP  # BluePilot (bp-gpu)
 from opendbc.car.can_definitions import CanRecvCallable, CanSendCallable
 from opendbc.car.chrysler.values import ChryslerFlags
 from opendbc.car.ford.values import FordFlags
@@ -122,6 +123,24 @@ def setup_interfaces(CI, CP: structs.CarParams, CP_SP: structs.CarParamsSP,
   _initialize_toyota(CP, CP_SP, params_dict)
   init_ford_safety_param_sp(CP, CP_SP, params_dict)  # BluePilot
   apply_lane_change_safety_param(CP, params_dict)  # BluePilot
+  _initialize_ford_bp(CP, CP_SP, params_dict)  # BluePilot (bp-gpu)
+
+
+# BluePilot (bp-gpu): startup-only Ford settings that are not part of the lateral library
+def _initialize_ford_bp(CP: structs.CarParams, CP_SP: structs.CarParamsSP, params_dict: dict[str, str]) -> None:
+  if CP.brand != 'ford':
+    return
+  # "Disable Ford Radar (Vision-Only Leads)". Marking the radar unavailable makes the Ford RadarInterface
+  # skip its parser and radard take leads from the driving model only. Read at car init, so it takes
+  # effect after an onroad cycle / reboot.
+  if int(params_dict.get("disable_ford_radar_UI", 0) or 0) == 1:
+    CP.radarUnavailable = True
+  # Regen coasting. Tells the panda (ford.h) to accept propulsion requests down to REGEN_MIN_GAS;
+  # LongitudinalExt only goes below MIN_GAS when this was set at init. Read at car init, so turning it
+  # on takes effect after an onroad cycle; turning it off is immediate.
+  if int(params_dict.get("BPLongRegenBlend", 0) or 0) == 1:
+    CP_SP.safetyParam |= FordSafetyFlagsBP.REGEN_BLEND
+# End BluePilot
 
 
 def _initialize_custom_longitudinal_tuning(CI, CP: structs.CarParams, CP_SP: structs.CarParamsSP,
